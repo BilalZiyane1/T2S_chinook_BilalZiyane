@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chinook-text-to-sql-agent"
+version = "0.1.0"
+description = "A read-only, evaluated text-to-SQL reporting agent for Chinook."
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "langchain>=0.3,<2",
+    "langchain-openai>=0.3,<2",
+    "langgraph>=0.3,<2",
+    "langsmith>=0.3,<1",
+    "pydantic>=2.9,<3",
+    "python-dotenv>=1,<2",
+    "sqlglot>=26,<30",
+    "uvicorn[standard]>=0.34,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx>=0.27,<1",
+    "pytest>=8.3,<9",
+    "ruff>=0.9,<1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+

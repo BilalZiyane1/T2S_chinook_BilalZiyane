@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*.local
+evals/latest.json
+*.egg-info/
+
+# Private assignment notes and local study documentation
+AGENT_COLLABORATION.md
+TEXT_TO_SQL_AGENT_GUIDE.md
+Sujet 5.docx
+docs/
