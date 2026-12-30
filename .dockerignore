@@ -5,3 +5,5 @@ __pycache__
 .env
 tests
 evals
+frontend/node_modules
+frontend/dist

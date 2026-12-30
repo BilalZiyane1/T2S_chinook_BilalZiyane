@@ -58,9 +58,10 @@ The diagram summarizes the successful path and one possible repair. The actual r
 | **tests/** | Deterministic behavior, security, API, and evaluator tests |
 | **pyproject.toml** | Install metadata, dependencies, pytest and Ruff settings |
 | **Dockerfile** | Container image and non-root runtime |
+| **frontend/** | React and Vite user interface for asking the database questions |
 | **.github/workflows/ci.yml** | Lint and test steps on pushes/pull requests |
 | **requirements.txt** | Alternative flat dependency list; pyproject.toml is the package/install source of truth |
-| **.env.example** | Names the environment variables expected for a local run |
+| **.env.example** | Names the environment variables expected for a local Groq run |
 | **.gitignore** | Prevents local secrets, caches, and generated reports from being committed |
 | **.dockerignore** | Keeps tests, caches, and local environment files out of the image |
 
@@ -74,10 +75,10 @@ Use Python 3.11 or newer.
 python -m venv .venv
 source .venv/bin/activate
 pip install -e '.[dev]'
-cp .env.example .env
+test -f .env || cp .env.example .env
 ~~~
 
-Edit **.env** and set an OpenAI key and a long private API key. Then start the server:
+Edit **.env** and set your Groq API key as **GROQ_API_KEY**, a supported Groq model as **MODEL_NAME**, and a private **API_KEY** for authenticating requests to this app. Then start the server:
 
 ~~~bash
 uvicorn t2s.api:app --reload
@@ -86,11 +87,45 @@ uvicorn t2s.api:app --reload
 Example request:
 
 ~~~bash
+API_KEY="$(python -c 'from dotenv import dotenv_values; print(dotenv_values(".env")["API_KEY"])')"
 curl -X POST http://127.0.0.1:8000/ask \
   -H 'Content-Type: application/json' \
-  -H 'X-API-Key: replace-with-your-api-key' \
+  -H "X-API-Key: ${API_KEY}" \
   -d '{"question":"How many customers are from Brazil?"}'
+unset API_KEY
 ~~~
+
+## 3.1 React interface
+
+The React UI lives in **frontend/**. It sends the same authenticated **POST /ask** request shown above and displays the natural-language answer, generated SQL, returned rows, latency, and attempt count. Its API key field accepts the private app **API_KEY** from **.env**; it is not the Groq **GROQ_API_KEY**. The value stays in browser memory and is cleared when the page is refreshed or closed.
+
+To run the interface during development, use two terminals from the repository root. Start the API in the first terminal:
+
+~~~bash
+uvicorn t2s.api:app --reload
+~~~
+
+In the second terminal, use Node.js 22.12 or newer and run:
+
+~~~bash
+cd frontend
+npm install
+npm run dev
+~~~
+
+Open the local URL printed by Vite (normally **http://127.0.0.1:5173**). Vite proxies **/ask** and **/health** to the FastAPI server on port 8000, so the browser and API can communicate during development without adding cross-origin settings. Enter the app API key from **.env** using the **Add API key** button.
+
+To build the frontend for same-origin serving by FastAPI:
+
+~~~bash
+cd frontend
+npm install
+npm run build
+cd ..
+uvicorn t2s.api:app --reload
+~~~
+
+After the build, FastAPI serves the interface at **http://127.0.0.1:8000/** while keeping the existing API routes. The Dockerfile also builds the React assets in a Node build stage and copies them into the Python image.
 
 Run the local checks:
 
@@ -99,7 +134,7 @@ ruff check src tests evals
 pytest -q
 ~~~
 
-Run paid LangSmith experiments only after configuring **LANGSMITH_API_KEY**, **OPENAI_API_KEY**, **MODEL_NAME**, and **MODEL_NAME_B**:
+Run paid LangSmith experiments only after configuring **LANGSMITH_API_KEY**, **GROQ_API_KEY**, **MODEL_NAME**, and **MODEL_NAME_B**:
 
 ~~~bash
 python -m evals.run_experiments
@@ -225,14 +260,14 @@ File: **src/t2s/chains.py**
 
 ### Lines 1–10: dependencies
 
-Imports base model types, output parser, ChatOpenAI, project settings, templates, Pydantic model, and schema reader. The import of **get_schema** ties model context to the actual configured SQLite file.
+Imports base model types, output parser, ChatGroq, project settings, templates, Pydantic model, and schema reader. The import of **get_schema** ties model context to the actual configured SQLite file.
 
 ### Lines 13–21: create_model
 
 - **Settings.from_env** loads model timeout and name.
-- **ChatOpenAI** creates the provider wrapper.
+- **ChatGroq** creates the Groq provider wrapper.
 - Temperature zero reduces random variation; it does not promise identical output in every provider scenario.
-- Timeout and max_retries bound provider calls. Credentials are read by the OpenAI SDK from the environment.
+- Timeout and max_retries bound provider calls. Credentials are read from **GROQ_API_KEY**.
 
 ### Lines 24–38: build_generation_chain
 
@@ -535,7 +570,7 @@ Change **create_model** in **src/t2s/chains.py** behind the BaseChatModel interf
 | Symptom | First places to inspect |
 |---|---|
 | API says key missing/invalid | .env, Settings.from_env, header spelling X-API-Key |
-| Model authentication error | OPENAI_API_KEY and create_model |
+| Model authentication error | GROQ_API_KEY and create_model |
 | Output parser fails | SQLOutput fields, parser instructions, raw model response |
 | Validator rejects a query | SQLValidationError text and validate_sql policy |
 | SQLite says no such column/table | generated SQL, schema injected, describe_table |

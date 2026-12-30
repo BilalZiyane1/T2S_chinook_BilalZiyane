@@ -2,7 +2,7 @@
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import PydanticOutputParser
-from langchain_openai import ChatOpenAI
+from langchain_groq import ChatGroq
 
 from t2s.config import Settings
 from t2s.prompts import RULES, answer_prompt, fix_prompt, generation_prompt
@@ -11,9 +11,9 @@ from t2s.security import get_schema
 
 
 def create_model(model_name: str | None = None) -> BaseChatModel:
-    """Create the configured OpenAI chat model; credentials are read by the SDK from env."""
+    """Create the configured Groq chat model using GROQ_API_KEY from the environment."""
     settings = Settings.from_env()
-    return ChatOpenAI(
+    return ChatGroq(
         model=model_name or settings.model_name,
         temperature=0,
         timeout=settings.request_timeout_seconds,

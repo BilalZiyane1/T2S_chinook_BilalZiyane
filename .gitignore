@@ -13,3 +13,6 @@ AGENT_COLLABORATION.md
 TEXT_TO_SQL_AGENT_GUIDE.md
 Sujet 5.docx
 docs/
+atoz/
+frontend/node_modules/
+frontend/dist/

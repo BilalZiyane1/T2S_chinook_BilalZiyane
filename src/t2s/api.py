@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import hmac
 from collections.abc import Callable
+from pathlib import Path
 from time import perf_counter
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from t2s.config import Settings
@@ -83,6 +85,12 @@ def create_app(
             attempts=attempts,
             latency_ms=round((perf_counter() - started) * 1000, 2),
         )
+
+    # Serve the built React app from the same origin when its assets exist.
+    # During development, Vite serves the UI and proxies API calls to this app.
+    frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if (frontend_dist / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
 
     return app
 
