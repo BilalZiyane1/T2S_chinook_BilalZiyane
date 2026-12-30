@@ -21,6 +21,7 @@ from t2s.chains import (
     schema_for,
 )
 from t2s.config import Settings
+from t2s.observability import create_langfuse_handler
 from t2s.security import SQLExecutionError, SQLValidationError, execute_sql, validate_sql
 from t2s.tools import create_mcp_client
 
@@ -272,8 +273,16 @@ async def arun_graph(
     )
     usage_callback = UsageMetadataCallbackHandler()
     invocation_config = dict(config or {})
+    invocation_config.setdefault("run_name", "chinook-text-to-sql")
     callbacks = list(invocation_config.pop("callbacks", []) or [])
-    invocation_config["callbacks"] = [*callbacks, usage_callback]
+    langfuse_handler = create_langfuse_handler()
+    configured_callbacks = [*callbacks, usage_callback]
+    if langfuse_handler is not None:
+        configured_callbacks.append(langfuse_handler)
+        metadata = dict(invocation_config.get("metadata", {}) or {})
+        metadata.setdefault("langfuse_tags", ["chinook-text-to-sql"])
+        invocation_config["metadata"] = metadata
+    invocation_config["callbacks"] = configured_callbacks
     result = await graph.ainvoke(
         {"question": question, "attempts": 0},
         config=invocation_config,

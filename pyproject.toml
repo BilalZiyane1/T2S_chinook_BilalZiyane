@@ -12,6 +12,7 @@ dependencies = [
     "langchain>=0.3,<2",
     "langchain-groq>=1,<2",
     "langchain-mcp-adapters>=0.3.2,<0.4",
+    "langfuse>=5,<6",
     "langgraph>=0.3,<2",
     "langsmith>=0.3,<1",
     "mcp>=1.27,<2",

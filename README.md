@@ -104,7 +104,34 @@ curl -X POST http://127.0.0.1:8000/ask \
 unset API_KEY
 ~~~
 
-## 3.1 React interface
+## 3.1 Langfuse observability
+
+The app uses Langfuse's LangChain callback integration to trace the LangGraph run and its prompt/model chains. Tracing is optional: if either Langfuse key is blank, the app runs normally and does not create a callback. When both keys are present, graph steps, model inputs and outputs, timing, and available token usage are sent to the configured Langfuse project.
+
+1. Create or open a Langfuse project and copy its **Public key** and **Secret key** from project settings.
+2. Add them to your private root **.env** file:
+
+~~~dotenv
+LANGFUSE_PUBLIC_KEY=pk-lf-your-project-public-key
+LANGFUSE_SECRET_KEY=sk-lf-your-project-secret-key
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+LANGFUSE_TRACING_ENVIRONMENT=development
+~~~
+
+Use the base URL for your Langfuse region. For example, EU Cloud uses **https://cloud.langfuse.com** and US Cloud uses **https://us.cloud.langfuse.com**. Self-hosted deployments should use their own Langfuse URL. Keep the secret key private; `.env` is ignored by Git.
+
+3. Install the updated project dependencies and restart the API:
+
+~~~bash
+pip install -e '.[dev]'
+uvicorn t2s.api:app --reload
+~~~
+
+Ask a question through the API or React UI, then open the Langfuse project's trace view. The trace includes model prompts and outputs, which can include the user question, database schema, generated SQL, and returned rows. Those values are sent to Langfuse as well as the model provider. Do not enable remote tracing for data you are not allowed to send to that Langfuse project.
+
+If traces do not appear, check that both keys belong to the same project, the base URL matches your region, and the API process was restarted after editing **.env**. Tracing uses the official `langfuse.langchain.CallbackHandler` for LangChain 1.x and LangGraph runs.
+
+## 3.2 React interface
 
 The React UI lives in **frontend/**. It sends the same authenticated **POST /ask** request shown above and displays the natural-language answer, generated SQL, returned rows, latency, and attempt count. Its API key field accepts the private app **API_KEY** from **.env**; it is not the Groq **GROQ_API_KEY**. The value stays in browser memory and is cleared when the page is refreshed or closed.
 
