@@ -2,8 +2,15 @@
 .venv
 __pycache__
 .pytest_cache
+.ruff_cache
 .env
+.env.*
 tests
 evals
 frontend/node_modules
 frontend/dist
+docs
+atoz
+AGENT_COLLABORATION.md
+TEXT_TO_SQL_AGENT_GUIDE.md
+Sujet 5.docx

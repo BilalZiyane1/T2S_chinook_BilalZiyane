@@ -53,6 +53,7 @@ const examples = [
 
 function App() {
   const [question, setQuestion] = useState('');
+  const [pendingQuestion, setPendingQuestion] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [keyDraft, setKeyDraft] = useState('');
   const [keyDialogOpen, setKeyDialogOpen] = useState(false);
@@ -67,11 +68,15 @@ function App() {
   const [serviceStatus, setServiceStatus] = useState('checking');
   const [tableSort, setTableSort] = useState({ column: '', direction: 'asc' });
   const textareaRef = useRef(null);
+  const shortcutModifier = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
   useEffect(() => {
     if (!keyDialogOpen) return undefined;
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') setKeyDialogOpen(false);
+      if (event.key === 'Escape') {
+        setPendingQuestion('');
+        setKeyDialogOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -107,6 +112,13 @@ function App() {
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
 
+  useEffect(() => {
+    if (!apiKey || !pendingQuestion) return;
+    const queuedQuestion = pendingQuestion;
+    setPendingQuestion('');
+    ask(queuedQuestion);
+  }, [apiKey, pendingQuestion]);
+
   const displayedColumns = useMemo(() => {
     if (!result?.rows?.length) return [];
     return Object.keys(result.rows[0]);
@@ -127,12 +139,13 @@ function App() {
   async function ask(nextQuestion = question) {
     const cleanQuestion = nextQuestion.trim();
     if (!cleanQuestion || busy) return;
+    setQuestion(cleanQuestion);
     if (!apiKey) {
+      setPendingQuestion(cleanQuestion);
       setKeyDialogOpen(true);
       return;
     }
 
-    setQuestion(cleanQuestion);
     setError('');
     setResult(null);
     setActiveTab('answer');
@@ -148,6 +161,7 @@ function App() {
         if (response.status === 401) {
           setApiKey('');
           setKeyDraft('');
+          setPendingQuestion(cleanQuestion);
           setKeyDialogOpen(true);
           throw new Error('That workspace key was not accepted. Check it and reconnect.');
         }
@@ -178,6 +192,7 @@ function App() {
 
   function startFresh() {
     setQuestion('');
+    setPendingQuestion('');
     setResult(null);
     setError('');
     setActiveTab('answer');
@@ -206,7 +221,11 @@ function App() {
 
   function downloadCsv() {
     if (!displayedColumns.length || !result?.rows?.length) return;
-    const escapeCell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const escapeCell = (value) => {
+      let cell = String(value ?? '');
+      if (typeof value === 'string' && /^[\t\r\n ]*[=+\-@]/.test(cell)) cell = `'${cell}`;
+      return `"${cell.replaceAll('"', '""')}"`;
+    };
     const csv = [displayedColumns, ...sortedRows.map((row) => displayedColumns.map((key) => row[key]))]
       .map((line) => line.map(escapeCell).join(','))
       .join('\r\n');
@@ -234,7 +253,7 @@ function App() {
         </a>
 
         <button className="new-query-button" onClick={startFresh}>
-          <Plus size={17} /><span>New question</span><kbd>⌘ K</kbd>
+          <Plus size={17} /><span>New question</span><kbd>{shortcutModifier} K</kbd>
         </button>
 
         <div className="sidebar-section">
@@ -287,7 +306,7 @@ function App() {
               <form className="ask-card" onSubmit={(event) => { event.preventDefault(); ask(); }}>
                 <div className="ask-card-top"><div className="ask-card-label"><span className="ask-label-icon"><Sparkles size={15} /></span><span>WHAT WOULD YOU LIKE TO KNOW?</span></div><span className="question-limit">{question.length}<span> / 1000</span></span></div>
                 <textarea ref={textareaRef} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); ask(); } }} placeholder="For example, which country has the most customers?" rows={3} maxLength={1000} aria-label="Ask a question about the Chinook database" />
-                <div className="ask-card-bottom"><div className="input-hint"><kbd>⌘</kbd><kbd>↵</kbd><span>to ask</span></div><button className="ask-button" type="submit" disabled={busy || !question.trim()}>{busy ? <span className="button-spinner" /> : <Send size={16} />}<span>{busy ? 'Working on it…' : 'Ask Chinook'}</span><ArrowRight size={16} className="ask-arrow" /></button></div>
+                <div className="ask-card-bottom"><div className="input-hint"><kbd>{shortcutModifier}</kbd><kbd>↵</kbd><span>to ask</span></div><button className="ask-button" type="submit" disabled={busy || !question.trim()}>{busy ? <span className="button-spinner" /> : <Send size={16} />}<span>{busy ? 'Working on it…' : 'Ask Chinook'}</span><ArrowRight size={16} className="ask-arrow" /></button></div>
               </form>
 
               {error && <div className="error-banner" role="alert"><span className="error-icon">!</span><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
@@ -317,7 +336,7 @@ function App() {
         </div>
       </main>
 
-      {keyDialogOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeyDialogOpen(false); }}><section className="key-dialog" role="dialog" aria-modal="true" aria-labelledby="key-dialog-title"><button className="dialog-close" onClick={() => setKeyDialogOpen(false)} aria-label="Close"><X size={18} /></button><div className="dialog-key-icon"><KeyRound size={21} /></div><span className="dialog-eyebrow">LOCAL WORKSPACE</span><h2 id="key-dialog-title">Connect to your data</h2><p>Enter the app API key from your local <code>.env</code> file. This is different from your Groq or Langfuse keys.</p><form onSubmit={saveKey}><label htmlFor="app-api-key">Workspace API key</label><div className="key-input-wrap"><input id="app-api-key" autoFocus type={showKey ? 'text' : 'password'} value={keyDraft} onChange={(event) => setKeyDraft(event.target.value)} placeholder="Paste your app API key" autoComplete="off" /><button type="button" onClick={() => setShowKey((value) => !value)}>{showKey ? 'Hide' : 'Show'}</button></div><div className="key-privacy"><LockKeyhole size={14} /><span>Kept in this page’s memory. It clears when you refresh or close the page.</span></div><button className="dialog-submit" type="submit" disabled={!keyDraft.trim()}>Connect workspace <ArrowRight size={16} /></button></form></section></div>}
+      {keyDialogOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setPendingQuestion(''); setKeyDialogOpen(false); } }}><section className="key-dialog" role="dialog" aria-modal="true" aria-labelledby="key-dialog-title"><button className="dialog-close" onClick={() => { setPendingQuestion(''); setKeyDialogOpen(false); }} aria-label="Close"><X size={18} /></button><div className="dialog-key-icon"><KeyRound size={21} /></div><span className="dialog-eyebrow">LOCAL WORKSPACE</span><h2 id="key-dialog-title">Connect to your data</h2><p>Enter the app API key from your local <code>.env</code> file. This is different from your Groq or Langfuse keys.</p><form onSubmit={saveKey}><label htmlFor="app-api-key">Workspace API key</label><div className="key-input-wrap"><input id="app-api-key" autoFocus type={showKey ? 'text' : 'password'} value={keyDraft} onChange={(event) => setKeyDraft(event.target.value)} placeholder="Paste your app API key" autoComplete="off" /><button type="button" onClick={() => setShowKey((value) => !value)}>{showKey ? 'Hide' : 'Show'}</button></div><div className="key-privacy"><LockKeyhole size={14} /><span>Kept in this page’s memory. It clears when you refresh or close the page.</span></div><button className="dialog-submit" type="submit" disabled={!keyDraft.trim()}>Connect workspace <ArrowRight size={16} /></button></form></section></div>}
     </div>
   );
 }

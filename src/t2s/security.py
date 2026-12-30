@@ -35,6 +35,11 @@ _FORBIDDEN_FUNCTIONS = {"load_extension"}
 _MAX_LIMIT = 100
 
 
+def _readonly_uri(database_path: str | Path) -> str:
+    """Build an encoded SQLite file URI so special path characters stay literal."""
+    return f"{Path(database_path).resolve().as_uri()}?mode=ro"
+
+
 def validate_sql(sql: str, limit: int = _MAX_LIMIT, *, max_rows: int | None = None) -> str:
     """Validate one SQLite SELECT and return it wrapped with a hard row limit.
 
@@ -118,7 +123,7 @@ def execute_read_only(
     path = Path(database_path).resolve()
     if not path.is_file():
         raise SQLExecutionError(f"Database file not found: {path}")
-    uri = f"file:{path.as_posix()}?mode=ro"
+    uri = _readonly_uri(path)
     deadline = time.monotonic() + timeout_seconds
     conn: sqlite3.Connection | None = None
 
@@ -149,7 +154,7 @@ def execute_read_only(
 def get_schema(db_path: str | Path) -> str:
     """Return compact SQLite schema with columns, primary keys, and foreign keys."""
     path = Path(db_path).resolve()
-    uri = f"file:{path.as_posix()}?mode=ro"
+    uri = _readonly_uri(path)
     try:
         with sqlite3.connect(uri, uri=True) as conn:
             tables = conn.execute(
@@ -158,8 +163,11 @@ def get_schema(db_path: str | Path) -> str:
             ).fetchall()
             lines: list[str] = []
             for (table,) in tables:
-                columns = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
-                foreign_keys = conn.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+                escaped_table = table.replace('"', '""')
+                columns = conn.execute(f'PRAGMA table_info("{escaped_table}")').fetchall()
+                foreign_keys = conn.execute(
+                    f'PRAGMA foreign_key_list("{escaped_table}")'
+                ).fetchall()
                 parts = [
                     f"{name} {kind or 'ANY'}" + (" PRIMARY KEY" if primary else "")
                     for _, name, kind, _, _, primary in columns
@@ -176,7 +184,7 @@ def get_schema(db_path: str | Path) -> str:
 
 def list_tables(db_path: str | Path) -> list[str]:
     """List user tables from SQLite metadata."""
-    uri = f"file:{Path(db_path).resolve().as_posix()}?mode=ro"
+    uri = _readonly_uri(db_path)
     with sqlite3.connect(uri, uri=True) as conn:
         return [
             row[0]
@@ -191,11 +199,12 @@ def describe_table(name: str, db_path: str | Path) -> list[dict[str, str]]:
     """Return column names, types, and primary-key flags for a table."""
     if name not in list_tables(db_path):
         raise ValueError(f"Unknown table: {name}")
-    uri = f"file:{Path(db_path).resolve().as_posix()}?mode=ro"
+    uri = _readonly_uri(db_path)
+    escaped_name = name.replace('"', '""')
     with sqlite3.connect(uri, uri=True) as conn:
         return [
             {"name": row[1], "type": row[2] or "ANY", "primary_key": bool(row[5])}
-            for row in conn.execute(f'PRAGMA table_info("{name}")')
+            for row in conn.execute(f'PRAGMA table_info("{escaped_name}")')
         ]
 
 
@@ -217,5 +226,5 @@ def execute_sql(
         sql,
         timeout_seconds=timeout_seconds,
         max_rows=max_rows,
-        llm_row_cap=min(llm_row_cap or max_rows, max_rows),
+        llm_row_cap=min(llm_row_cap if llm_row_cap is not None else max_rows, max_rows),
     )

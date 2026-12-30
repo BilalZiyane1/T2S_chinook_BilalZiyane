@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
@@ -15,6 +16,8 @@ from starlette.concurrency import run_in_threadpool
 from t2s.config import Settings
 from t2s.graph import arun_graph
 from t2s.schemas import AskRequest, AskResponse
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -60,6 +63,12 @@ def create_app(
                     result = await arun_graph(request.question, settings=app_settings)
         except TimeoutError as exc:
             raise HTTPException(status_code=504, detail="The request timed out.") from exc
+        except Exception as exc:
+            logger.exception("Text-to-SQL workflow failed")
+            raise HTTPException(
+                status_code=502,
+                detail="The query service could not complete this request. Check the server logs.",
+            ) from exc
 
         answer = result.get("answer")
         rows = result.get("rows")

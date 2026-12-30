@@ -89,6 +89,8 @@ test -f .env || cp .env.example .env
 
 Edit **.env** and set your Groq API key as **GROQ_API_KEY**, a supported Groq model as **MODEL_NAME**, and a private **API_KEY** for authenticating requests to this app. Then start the server:
 
+The local limits can be tuned in the same file: **MAX_QUESTION_CHARS** limits question size, **REQUEST_TIMEOUT_SECONDS** limits the full agent request, **QUERY_TIMEOUT_SECONDS** limits SQLite execution, **MAX_ROWS** caps database results, and **MAX_ROWS_FOR_ANSWER** caps the rows sent to the answer model. The answer-row cap must not exceed the database-row cap.
+
 ~~~bash
 uvicorn t2s.api:app --reload
 ~~~
@@ -145,7 +147,7 @@ In the second terminal, use Node.js 22.12 or newer and run:
 
 ~~~bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ~~~
 
@@ -155,7 +157,7 @@ To build the frontend for same-origin serving by FastAPI:
 
 ~~~bash
 cd frontend
-npm install
+npm ci
 npm run build
 cd ..
 uvicorn t2s.api:app --reload
