@@ -6,7 +6,7 @@ Line references below point at the current files. If you edit a file, line numbe
 
 ## 1. What the program does
 
-A user submits a business question. The app reads the database schema, asks a model to write a SQLite SELECT query, parses and validates the query, executes it with read-only limits, and asks the model to phrase the returned data.
+A user submits a business question. The app discovers its database tools from a local MCP server, reads the schema, asks a model to write a SQLite SELECT query, validates the query, executes it with read-only limits, and asks the model to phrase the returned data.
 
 ~~~mermaid
 sequenceDiagram
@@ -14,19 +14,27 @@ sequenceDiagram
     participant API as FastAPI api.py
     participant Graph as LangGraph graph.py
     participant Chain as LCEL chains.py
+    participant MCP as MCP server mcp_server.py
     participant DB as SQLite security.py
     User->>API: POST /ask + question + API key
-    API->>Graph: run_graph(question)
+    API->>Graph: arun_graph(question)
+    Graph->>MCP: get_database_schema()
+    MCP->>DB: get_schema(database_path)
+    DB-->>MCP: schema description
+    MCP-->>Graph: schema description
     Graph->>Chain: generation chain(question, schema)
     Chain-->>Graph: SQLOutput(sql, explanation)
     Graph->>DB: validate_sql(sql)
     DB-->>Graph: bounded SELECT or validation error
-    Graph->>DB: execute_sql(bounded SELECT)
-    DB-->>Graph: bounded rows or execution error
+    Graph->>MCP: executer_sql(bounded SELECT)
+    MCP->>DB: execute_sql(bounded SELECT)
+    DB-->>MCP: bounded rows or execution error
+    MCP-->>Graph: JSON rows or execution error
     opt First execution error
       Graph->>Chain: fix chain(question, schema, SQL, exact error)
       Chain-->>Graph: corrected SQLOutput
-      Graph->>DB: validate then execute again
+      Graph->>DB: validate corrected SQL
+      Graph->>MCP: execute corrected SQL
     end
     Graph->>Chain: answer chain(question, explanation, rows)
     Chain-->>Graph: plain-language answer
@@ -46,8 +54,9 @@ The diagram summarizes the successful path and one possible repair. The actual r
 | **src/t2s/chains.py** | Model creation and LCEL prompt/model/parser pipelines |
 | **src/t2s/security.py** | Schema introspection, SQL AST checks, read-only SQLite execution |
 | **src/t2s/graph.py** | Fixed LangGraph workflow and retry routing |
-| **src/t2s/tools.py** | Table-list, table-description, and SQL tools |
-| **src/t2s/agent.py** | ReAct-style tool-using agent alternative |
+| **src/t2s/tools.py** | MCP stdio client configuration plus legacy local tool wrappers for deterministic checks |
+| **src/t2s/mcp_server.py** | MCP server exposing schema, table, and read-only SQL tools |
+| **src/t2s/agent.py** | ReAct-style LangGraph agent that discovers tools from the MCP server |
 | **src/t2s/api.py** | FastAPI routes and request checks |
 | **src/t2s/evaluators.py** | Execution accuracy, valid SQL, safety, latency, token metrics |
 | **src/t2s/evaluation.py** | Local benchmark loading/scoring and dataset upload helper |
@@ -148,9 +157,9 @@ Question: “How many customers are from Brazil?”
 
 1. **HTTP parsing.** FastAPI receives JSON and Pydantic validates/normalizes the question in **src/t2s/schemas.py:20–29**.
 2. **Authentication and size.** **src/t2s/api.py:39–52** checks API key configuration, compares the header, and rejects too many question characters.
-3. **Graph execution.** **src/t2s/api.py:54–64** applies the request deadline and calls **run_graph**.
-4. **Configuration and callback.** **src/t2s/graph.py:191–218** creates the graph, starts a token-usage callback, invokes the graph, and returns token metadata.
-5. **Schema injection.** **src/t2s/graph.py:60–65** resolves settings, reads the schema through **schema_for**, and builds generation, correction, and answer chains.
+3. **Graph execution.** **src/t2s/api.py:54–64** applies the request deadline and awaits **arun_graph**.
+4. **MCP discovery.** **src/t2s/graph.py:arun_graph** creates a `MultiServerMCPClient`, launches **t2s.mcp_server** over stdio, and discovers its published tools.
+5. **Schema injection.** The graph calls the server's **get_database_schema** tool. The server delegates the read to **security.py**, then the graph builds generation, correction, and answer chains with that schema.
 6. **SQL generation.** **src/t2s/graph.py:67–88** invokes the generation chain. The model may return something like:
 
    ~~~json
@@ -159,11 +168,21 @@ Question: “How many customers are from Brazil?”
 
 7. **Structured parsing.** **src/t2s/chains.py:24–38** connects prompt, model, and Pydantic parser. The parsed output is an **SQLOutput**.
 8. **Validation.** **src/t2s/graph.py:90–95** calls **validate_sql**. **src/t2s/security.py:38–96** parses SQLite SQL, rejects disallowed forms, and wraps the safe SELECT in an outer LIMIT.
-9. **Read-only execution.** **src/t2s/graph.py:97–121** calls **execute_sql**. The connection, timeout, and row caps are implemented in **src/t2s/security.py:99–146**.
+9. **Read-only execution.** **src/t2s/graph.py** calls the MCP **executer_sql** tool. **src/t2s/mcp_server.py** delegates to **security.py:execute_sql**, which opens SQLite read-only and applies timeout and row caps.
 10. **Answer generation.** **src/t2s/graph.py:139–151** serializes a small number of result rows and calls the answer chain.
 11. **Response.** **src/t2s/api.py:66–85** checks response types and returns answer, SQL, rows, attempt count, and measured latency.
 
 If step 8 refuses the query, the graph goes to **refuse** and SQLite is never called. If step 9 errors, the graph may try one correction cycle.
+
+### MCP server and client boundary
+
+The MCP server is **src/t2s/mcp_server.py**. It publishes four tools: **lister_tables**, **describe_table**, **get_database_schema**, and **executer_sql**. The server does not contain a second SQL safety implementation: it delegates to the existing functions in **src/t2s/security.py**.
+
+**src/t2s/tools.py:create_mcp_client** configures `MultiServerMCPClient` to start the module **t2s.mcp_server** as a child Python process over stdio. MCP messages travel over the child process's standard input and output; the server must not print ordinary logs to stdout because stdout carries MCP protocol messages.
+
+The main API workflow uses the client in **src/t2s/graph.py:arun_graph**. It discovers tools, requests the schema over MCP, validates model-generated SQL in the graph, then sends query execution through the MCP tool. The MCP server executes the query through the same read-only security functions. The optional ReAct workflow in **src/t2s/agent.py:abuild_react_agent** discovers all MCP tools and gives them to LangGraph, so that agent can decide whether to list tables, inspect a table, or execute SQL.
+
+`run_graph` is a synchronous wrapper for scripts and experiment code. Inside async code, call and await **arun_graph** directly. The sync wrapper refuses to start a nested event loop.
 
 ## 5. Configuration: where values come from
 

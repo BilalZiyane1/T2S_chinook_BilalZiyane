@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from t2s.config import Settings
-from t2s.graph import run_graph
+from t2s.graph import arun_graph
 from t2s.schemas import AskRequest, AskResponse
 
 
@@ -26,11 +26,7 @@ def create_app(
     """Create an API app; inject a runner and key for deterministic tests."""
     app_settings = settings or Settings.from_env()
     runner_is_injected = agent_runner is not None
-    runner = (
-        agent_runner
-        if agent_runner is not None
-        else lambda question: run_graph(question, settings=app_settings)
-    )
+    runner = agent_runner
     expected_key = api_key if api_key is not None else app_settings.api_key
     app = FastAPI(title="Chinook Text-to-SQL Agent", version="0.1.0")
 
@@ -56,12 +52,12 @@ def create_app(
         started = perf_counter()
         try:
             if runner_is_injected:
-                result = runner(request.question)
+                result = await run_in_threadpool(runner, request.question)
                 if perf_counter() - started > app_settings.request_timeout_seconds:
                     raise TimeoutError
             else:
                 async with asyncio.timeout(app_settings.request_timeout_seconds):
-                    result = await run_in_threadpool(runner, request.question)
+                    result = await arun_graph(request.question, settings=app_settings)
         except TimeoutError as exc:
             raise HTTPException(status_code=504, detail="The request timed out.") from exc
 
